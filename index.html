@@ -1,0 +1,104 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>لينة للمزارع | لوحة المتابعة</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{--n:#1c4167;--t:#2d8fa7;--bg:#eef5f7;--c:#fff}
+*{box-sizing:border-box;margin:0}body{font-family:Cairo,sans-serif;background:var(--bg);color:var(--n)}
+header{background:var(--c);display:flex;flex-wrap:wrap;gap:16px;align-items:center;padding:12px 24px;border-bottom:5px solid var(--t)}
+header img{height:84px}h1{font-size:1.4rem;flex:1}
+#upd{background:var(--n);color:#fff;border-radius:99px;padding:6px 18px}
+nav,#filters{display:flex;flex-wrap:wrap;gap:10px;padding:14px 24px 0}
+button,.file{font:600 .95rem Cairo;border:2px solid var(--t);background:var(--c);color:var(--n);border-radius:10px;padding:7px 18px;cursor:pointer;transition:.25s}
+button.on,button:hover{background:var(--n);border-color:var(--n);color:#fff}
+label{font-size:.8rem;font-weight:600}select,input[type=date]{display:block;font:inherit;padding:6px 10px;border:1px solid #bcd5dd;border-radius:8px;min-width:140px;color:var(--n)}
+main{padding:14px 24px}
+#kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}
+.k{background:linear-gradient(135deg,var(--n),#24577f);color:#fff;border-radius:6px 28px;padding:14px 18px;animation:in .5s both;transition:transform .25s}
+.k:nth-child(even){background:linear-gradient(135deg,#227589,var(--t))}.k:hover{transform:translateY(-5px)}.k b{display:block;font-size:2rem;font-weight:800}
+#grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));gap:14px;margin-top:14px}
+.box{background:var(--c);border-radius:14px;padding:14px;min-width:0;animation:in .6s both}.box h2{font-size:1rem;margin-bottom:8px}
+.wide{grid-column:1/-1}.cv{position:relative;height:290px}.tb{overflow:auto;max-height:440px}
+table{width:100%;border-collapse:collapse;white-space:nowrap}td,th{padding:7px 10px;border-bottom:1px solid #dbe8ec;text-align:right}th{background:var(--n);color:#fff;position:sticky;top:0}tbody tr:hover{background:#e0f0f4}tfoot td{font-weight:800}
+@keyframes in{from{opacity:0;transform:translateY(16px)}}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<header><img src="logo.png" alt="Linah Agro"><h1>لوحة متابعة الفسائل والشتلات وصوب الخضار</h1><span id="upd">جاري التحميل…</span><label class="file">فتح ملف إكسيل<input id="f" type="file" accept=".xlsx" hidden></label></header>
+<nav></nav><div id="filters"></div><main><div id="kpis"></div><div id="grid"></div></main>
+<script>
+const $=s=>document.querySelector(s),fmt=n=>n.toLocaleString('en-US',{maximumFractionDigits:1}),esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const M=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'],AR=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+const PAL=['#1c4167','#2d8fa7','#7fc0cf','#4a6f95','#a9d5de','#d9a441','#6d8f4e'];
+let D,page=0,F={},charts=[];
+const sum=(r,k)=>r.reduce((a,x)=>a+(+x[k]||0),0),Q='كمية الصرف',N='اسم الصـــنف',T='التاريخ',DEST='جهة الصرف';
+function group(r,key,val=Q){const m={};r.forEach(x=>{const k=x[key]||'غير محدد';m[k]=(m[k]||0)+(+x[val]||0)});return Object.entries(m)}
+const top=(r,k,v)=>group(r,k,v).sort((a,b)=>b[1]-a[1]);
+function load(buf){
+ const wb=XLSX.read(buf);
+ const sheet=word=>{const n=wb.SheetNames.find(s=>s.includes(word));if(!n)throw Error('شيت غير موجود: '+word);
+  return XLSX.utils.sheet_to_json(wb.Sheets[n],{defval:''}).map(r=>{const o={};for(const k in r){const v=r[k];o[k.trim()]=typeof v=='string'?v.trim():v}return o})};
+ const dated=r=>r.filter(x=>typeof x[T]=='number').map(x=>({...x,[T]:new Date(Math.round((x[T]-25569)*864e5)).toISOString().slice(0,10)}));
+ const sales=dated(sheet('مبيعات'));sales.forEach(x=>{if(x.Sec!=='')x.Sec=String(x.Sec).padStart(2,'0')});
+ const nur=sheet('Offshoots').filter(x=>x.year);nur.forEach(x=>{x.mi=M.indexOf(String(x.month).slice(0,3).toLowerCase());x.month=AR[x.mi]||x.month;x.year=String(x.year)});
+ D=[sales,nur,dated(sheet('صوب'))];show(page);
+}
+const PAGES=[
+ {name:'الفسائل والأنسجة',f:[['item','النوع'],[N,'الصنف'],['tybe','السلالة'],['plant year','سنة الزراعة']],dates:1},
+ {name:'المشتل',f:[['year','السنة'],['month','الشهر'],['Type','الصنف'],['Type 2','الفئة']]},
+ {name:'صوب الخضار',f:[[N,'الصنف']],dates:1}];
+function show(p){page=p;F={};
+ document.querySelectorAll('nav button').forEach((b,i)=>b.classList.toggle('on',i==p));
+ const P=PAGES[p],r=D[p];
+ $('#filters').innerHTML=P.f.map(([k,l])=>{let v=[...new Set(r.map(x=>x[k]).filter(x=>x!==''))].sort();if(k=='month')v=AR.filter(m=>v.includes(m));
+  return `<label>${l}<select data-k="${k}"><option value="">الكل</option>${v.map(x=>`<option>${esc(x)}</option>`).join('')}</select></label>`}).join('')
+  +(P.dates?'<label>من<input type="date" data-k="from"></label><label>إلى<input type="date" data-k="to"></label><label>التجميع الزمني<select data-k="by"><option value="">يومي</option><option value="m">شهري</option></select></label>':'')+'<button id="reset">مسح الفلاتر</button>';
+ $('#reset').onclick=()=>show(page);
+ const last=p==1?r.reduce((a,x)=>Math.max(a,x.year*12+x.mi),0):r.reduce((a,x)=>x[T]>a?x[T]:a,'');
+ $('#upd').textContent='آخر تحديث: '+(p==1?AR[last%12]+' '+Math.floor(last/12):last.split('-').reverse().join('/'));
+ draw();
+}
+function draw(){
+ const r=D[page].filter(x=>Object.entries(F).every(([k,v])=>!v||k=='by'||(k=='from'?x[T]>=v:k=='to'?x[T]<=v:String(x[k])==v)));
+ charts.forEach(c=>c.destroy());charts=[];$('#grid').innerHTML='';
+ const time=(rows)=>group(rows.map(x=>({...x,d:F.by?x[T].slice(0,7):x[T]})),'d').sort();
+ let K;
+ if(page==0){
+  K=[['إجمالي المبيعات',sum(r,Q)],['الفسائل',sum(r.filter(x=>x.item=='Offshoots'),Q)],['شتلات الأنسجة',sum(r.filter(x=>x.item=='Tissues'),Q)],['عدد العملاء / الجهات',new Set(r.map(x=>x[DEST])).size]];
+  chart('حركة المبيعات عبر الزمن','line',time(r),'wide');
+  chart('حسب النوع','doughnut',top(r,'item'),'','item');
+  chart('حسب السلالة','doughnut',top(r,'tybe'),'','tybe');
+  chart('حسب الصنف','bar',top(r,N),'',N);
+  chart('أكبر 10 جهات صرف','bar',top(r,DEST).slice(0,10),'',null,true);
+  chart('حسب القطاع','bar',group(r,'Sec').sort(),'wide');
+ }else if(page==1){
+  K=[['الإجمالي','total'],['تحت الرعاية','under care'],['جاهز للبيع','ready for sale'],['استخدام زراعي','agricultural use'],['طفرات','mutated']].map(([l,k])=>[l,sum(r,k)]);
+  chart('الجاهز للبيع حسب الفئة','doughnut',top(r,'Type 2','ready for sale'),'','Type 2');
+  chart('إجمالي المشتل حسب الصنف','bar',top(r,'Type','total'),'','Type');
+  const cols=['under care','mutated','agricultural use','ready for sale','total'],items=[...new Set(r.map(x=>x.item))];
+  const row=(l,rs,t='td')=>`<tr><td>${esc(l)}</td>${cols.map(c=>`<td>${fmt(sum(rs,c))}</td>`).join('')}</tr>`;
+  $('#grid').insertAdjacentHTML('beforeend',`<div class="box wide"><h2>تفاصيل الأصناف</h2><div class="tb"><table><thead><tr><th>البند</th><th>تحت الرعاية</th><th>طفرات</th><th>استخدام زراعي</th><th>جاهز للبيع</th><th>الإجمالي</th></tr></thead><tbody>${items.map(i=>row(i,r.filter(x=>x.item==i))).join('')}</tbody><tfoot>${row('الإجمالي',r)}</tfoot></table></div></div>`);
+ }else{
+  const add=r.filter(x=>x['الحالة']=='إضافة'),out=r.filter(x=>x['الحالة']=='صرف');
+  K=[['إجمالي الإضافة (الإنتاج)',sum(add,Q)],['إجمالي المنصرف',sum(out,Q)],['الفرق (إضافة − صرف)',sum(add,Q)-sum(out,Q)]];
+  chart('الإنتاج عبر الزمن','line',time(add),'wide');
+  chart('الإنتاج حسب الصنف','bar',top(add,N),'',N);
+  chart('المنصرف حسب الجهة','doughnut',top(out,DEST));
+ }
+ $('#kpis').innerHTML=K.map(([l,v])=>`<div class="k">${l}<b data-v="${v}">0</b></div>`).join('');
+ const s=performance.now(),tick=t=>{const q=Math.max(0,Math.min(1,(t-s)/900));document.querySelectorAll('[data-v]').forEach(e=>e.textContent=fmt(q<1?Math.round(e.dataset.v*(1-(1-q)**3)):+e.dataset.v));if(q<1)requestAnimationFrame(tick)};requestAnimationFrame(tick);
+}
+function chart(title,type,data,cls='',key,horiz){
+ const box=document.createElement('div');box.className='box '+cls;box.innerHTML=`<h2>${title}</h2><div class="cv"><canvas></canvas></div>`;$('#grid').append(box);
+ const pie=type=='doughnut',line=type=='line';
+ charts.push(new Chart(box.querySelector('canvas'),{type,data:{labels:data.map(x=>x[0]),datasets:[{label:'الكمية',data:data.map(x=>x[1]),backgroundColor:pie?PAL:line?'#2d8fa733':'#2d8fa7',hoverBackgroundColor:pie?PAL:'#1c4167',borderColor:line?'#1c4167':'#fff',borderWidth:line?2:pie?2:0,borderRadius:pie?0:6,fill:line,tension:.3,pointRadius:line&&data.length>40?0:3}]},
+  options:{maintainAspectRatio:false,indexAxis:horiz?'y':'x',interaction:{mode:pie?'nearest':'index',intersect:pie},animation:{duration:1000},plugins:{legend:{display:pie,position:'right',rtl:true}},
+  onClick:(e,a)=>{if(key&&a[0]){const s=document.querySelector(`select[data-k="${key}"]`),v=String(data[a[0].index][0]);F[key]=F[key]==v?'':v;s.value=F[key];setTimeout(draw)}}}}));
+}
+Chart.defaults.font.family='Cairo';Chart.defaults.color='#1c4167';
+$('nav').innerHTML=PAGES.map(p=>`<button>${p.name}</button>`).join('');
+document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>D&&show(i));
+$('#filters').onchange=e=>{F[e.target.dataset.k]=e.target.value;draw()};
+const fail=e=>$('#upd').textContent='تعذر قراءة البيانات: '+e.message;
+$('#f').onchange=async e=>{try{load(await e.target.files[0].arrayBuffer())}catch(x){fail(x)}};
+fetch('data.xlsx?v='+Date.now()).then(r=>{if(!r.ok)throw Error('ملف data.xlsx غير موجود');return r.arrayBuffer()}).then(load).catch(fail);
+</script></body></html>
